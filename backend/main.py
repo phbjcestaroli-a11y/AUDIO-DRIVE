@@ -63,7 +63,7 @@ def make_filename(text: str) -> str:
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": "4"}
 
 
 @app.post("/ping-upload")
