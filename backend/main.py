@@ -1,0 +1,134 @@
+import os
+import re
+import json
+import tempfile
+from datetime import datetime
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+import openai
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaInMemoryUpload
+
+app = FastAPI()
+
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["POST", "GET"],
+    allow_headers=["*"],
+)
+
+SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+DRIVE_FOLDER_ID = os.getenv("DRIVE_FOLDER_ID", "")
+BASE_DIR = os.path.dirname(__file__)
+
+
+def get_drive_service():
+    creds = None
+
+    token_env = os.getenv("GOOGLE_TOKEN")
+    if token_env:
+        creds = Credentials.from_authorized_user_info(json.loads(token_env), SCOPES)
+
+    if not creds:
+        token_path = os.path.join(BASE_DIR, "token.json")
+        if os.path.exists(token_path):
+            creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+
+    if not creds:
+        raise HTTPException(status_code=500, detail="Google Drive não autenticado.")
+
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+
+    return build("drive", "v3", credentials=creds)
+
+
+def make_filename(text: str) -> str:
+    words = text.strip().split()[:10]
+    name = " ".join(words)
+    name = re.sub(r'[<>:"/\\|?*\n\r\t]', "", name)
+    name = name.strip(". ")
+    if not name:
+        name = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    return f"{name}.txt"
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/transcribe")
+async def transcribe(file: UploadFile = File(...)):
+    """Step 1: transcribe audio, return text for user review."""
+    if not OPENAI_API_KEY:
+        raise HTTPException(status_code=500, detail="OPENAI_API_KEY não configurada")
+
+    content = await file.read()
+    ext = (file.filename or "audio.m4a").rsplit(".", 1)[-1].lower()
+
+    with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
+        tmp.write(content)
+        tmp_path = tmp.name
+
+    try:
+        client = openai.OpenAI(api_key=OPENAI_API_KEY)
+        with open(tmp_path, "rb") as audio_file:
+            transcript = client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio_file,
+                response_format="text",
+            )
+        text = transcript if isinstance(transcript, str) else str(transcript)
+        return {"transcription": text, "suggested_filename": make_filename(text)}
+    finally:
+        os.unlink(tmp_path)
+
+
+class SaveRequest(BaseModel):
+    text: str
+    filename: str
+
+
+@app.post("/save")
+async def save(body: SaveRequest):
+    """Step 2: save reviewed text to Google Drive."""
+    service = get_drive_service()
+
+    safe_name = body.filename if body.filename.endswith(".txt") else f"{body.filename}.txt"
+    metadata: dict = {"name": safe_name}
+    if DRIVE_FOLDER_ID:
+        metadata["parents"] = [DRIVE_FOLDER_ID]
+
+    media = MediaInMemoryUpload(body.text.encode("utf-8"), mimetype="text/plain")
+    uploaded = service.files().create(
+        body=metadata,
+        media_body=media,
+        fields="id,name,webViewLink",
+    ).execute()
+
+    return {"filename": safe_name, "drive_link": uploaded.get("webViewLink", "")}
+
+
+# Serve frontend locally
+_frontend = os.path.join(BASE_DIR, "..", "frontend")
+if os.path.isdir(_frontend):
+    @app.get("/")
+    def serve_index():
+        return FileResponse(os.path.join(_frontend, "index.html"))
+
+    @app.get("/style.css")
+    def serve_css():
+        return FileResponse(os.path.join(_frontend, "style.css"), media_type="text/css")
+
+    @app.get("/app.js")
+    def serve_js():
+        return FileResponse(os.path.join(_frontend, "app.js"), media_type="application/javascript")
