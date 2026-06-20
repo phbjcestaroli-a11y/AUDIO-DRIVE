@@ -1,6 +1,3 @@
-# Substitua SUA_URL_RAILWAY pela URL que o Railway vai te dar
-# Exemplo: https://audio-drive-production.up.railway.app
-
-/transcribe  SUA_URL_RAILWAY/transcribe  200
-/save        SUA_URL_RAILWAY/save        200
-/health      SUA_URL_RAILWAY/health      200
+/transcribe  https://audio-drive-production.up.railway.app/transcribe  200
+/save        https://audio-drive-production.up.railway.app/save        200
+/health      https://audio-drive-production.up.railway.app/health      200
