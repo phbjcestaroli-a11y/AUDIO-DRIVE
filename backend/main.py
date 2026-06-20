@@ -66,6 +66,13 @@ def health():
     return {"status": "ok"}
 
 
+@app.post("/ping-upload")
+async def ping_upload(file: UploadFile = File(...)):
+    """Diagnostic: just receive a file and return its size."""
+    content = await file.read()
+    return {"size": len(content), "name": file.filename, "key_set": bool(OPENAI_API_KEY)}
+
+
 @app.post("/transcribe")
 async def transcribe(file: UploadFile = File(...)):
     """Step 1: transcribe audio, return text for user review."""
