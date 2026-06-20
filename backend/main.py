@@ -25,8 +25,8 @@ app.add_middleware(
 )
 
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-DRIVE_FOLDER_ID = os.getenv("DRIVE_FOLDER_ID", "")
+OPENAI_API_KEY = (os.getenv("OPENAI_API_KEY") or "").strip()
+DRIVE_FOLDER_ID = (os.getenv("DRIVE_FOLDER_ID") or "").strip()
 BASE_DIR = os.path.dirname(__file__)
 
 
