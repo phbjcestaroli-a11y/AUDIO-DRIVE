@@ -89,6 +89,9 @@ async def transcribe(file: UploadFile = File(...)):
             )
         text = transcript if isinstance(transcript, str) else str(transcript)
         return {"transcription": text, "suggested_filename": make_filename(text)}
+    except Exception as e:
+        import traceback
+        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
     finally:
         os.unlink(tmp_path)
 
