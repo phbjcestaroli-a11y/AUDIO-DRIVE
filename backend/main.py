@@ -69,17 +69,19 @@ def health():
 @app.post("/transcribe")
 async def transcribe(file: UploadFile = File(...)):
     """Step 1: transcribe audio, return text for user review."""
-    if not OPENAI_API_KEY:
-        raise HTTPException(status_code=500, detail="OPENAI_API_KEY não configurada")
-
-    content = await file.read()
-    ext = (file.filename or "audio.m4a").rsplit(".", 1)[-1].lower()
-
-    with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
-        tmp.write(content)
-        tmp_path = tmp.name
-
+    import traceback
+    tmp_path = None
     try:
+        if not OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY não configurada")
+
+        content = await file.read()
+        ext = (file.filename or "audio.m4a").rsplit(".", 1)[-1].lower()
+
+        with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
+            tmp.write(content)
+            tmp_path = tmp.name
+
         client = openai.OpenAI(api_key=OPENAI_API_KEY)
         with open(tmp_path, "rb") as audio_file:
             transcript = client.audio.transcriptions.create(
@@ -90,10 +92,10 @@ async def transcribe(file: UploadFile = File(...)):
         text = transcript if isinstance(transcript, str) else str(transcript)
         return {"transcription": text, "suggested_filename": make_filename(text)}
     except Exception as e:
-        import traceback
         raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
     finally:
-        os.unlink(tmp_path)
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 class SaveRequest(BaseModel):
