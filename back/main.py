@@ -14,7 +14,25 @@ from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaInMemoryUpload
 
-app = FastAPI()
+import secrets
+from fastapi import Depends, Request as HttpRequest
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+basic = HTTPBasic(auto_error=False)
+
+
+def require_operator(request: HttpRequest, credentials: HTTPBasicCredentials | None = Depends(basic)):
+    password = os.getenv("APP_PASSWORD")
+    if not password:
+        raise HTTPException(503, "Configure APP_PASSWORD no servidor.")
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Origem inválida.")
+    if not credentials or credentials.username != "admin" or not secrets.compare_digest(
+        credentials.password.encode(), password.encode()
+    ):
+        raise HTTPException(401, "Acesso restrito", headers={"WWW-Authenticate": "Basic"})
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
 app.add_middleware(
@@ -66,14 +84,7 @@ def health():
     return {"status": "ok", "version": "4"}
 
 
-@app.post("/ping-upload")
-async def ping_upload(file: UploadFile = File(...)):
-    """Diagnostic: just receive a file and return its size."""
-    content = await file.read()
-    return {"size": len(content), "name": file.filename, "key_set": bool(OPENAI_API_KEY)}
-
-
-@app.post("/transcribe")
+@app.post("/transcribe", dependencies=[Depends(require_operator)])
 async def transcribe(file: UploadFile = File(...)):
     """Step 1: transcribe audio, return text for user review."""
     tmp_path = None
@@ -81,7 +92,9 @@ async def transcribe(file: UploadFile = File(...)):
         if not OPENAI_API_KEY:
             raise ValueError("OPENAI_API_KEY não configurada")
 
-        content = await file.read()
+        content = await file.read(24 * 1024 * 1024 + 1)
+        if len(content) > 24 * 1024 * 1024:
+            raise HTTPException(413, "Limite de 24 MB.")
         ext = (file.filename or "audio.m4a").rsplit(".", 1)[-1].lower()
 
         with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
@@ -97,6 +110,8 @@ async def transcribe(file: UploadFile = File(...)):
             )
         text = transcript if isinstance(transcript, str) else str(transcript)
         return {"transcription": text, "suggested_filename": make_filename(text)}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail="Não foi possível transcrever o áudio.") from exc
     finally:
@@ -109,7 +124,7 @@ class SaveRequest(BaseModel):
     filename: str
 
 
-@app.post("/save")
+@app.post("/save", dependencies=[Depends(require_operator)])
 async def save(body: SaveRequest):
     """Step 2: save reviewed text to Google Drive."""
     service = get_drive_service()
@@ -132,14 +147,14 @@ async def save(body: SaveRequest):
 # Serve frontend locally
 _frontend = os.path.join(BASE_DIR, "..", "front")
 if os.path.isdir(_frontend):
-    @app.get("/")
+    @app.get("/", dependencies=[Depends(require_operator)])
     def serve_index():
         return FileResponse(os.path.join(_frontend, "index.html"))
 
-    @app.get("/style.css")
+    @app.get("/style.css", dependencies=[Depends(require_operator)])
     def serve_css():
         return FileResponse(os.path.join(_frontend, "style.css"), media_type="text/css")
 
-    @app.get("/app.js")
+    @app.get("/app.js", dependencies=[Depends(require_operator)])
     def serve_js():
         return FileResponse(os.path.join(_frontend, "app.js"), media_type="application/javascript")
