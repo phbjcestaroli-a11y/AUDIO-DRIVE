@@ -12,3 +12,11 @@ back/token.pickle
 !.env.example
 credentials.json
 token.json
+
+# Arquivos locais e credenciais
+*.pem
+*.p12
+*.key
+*.log
+.env.*
+!.env.example
