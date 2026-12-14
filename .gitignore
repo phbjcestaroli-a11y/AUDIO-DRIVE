@@ -2,7 +2,13 @@ venv/
 __pycache__/
 *.pyc
 .env
-backend/credentials.json
-backend/token.json
-backend/token.pickle
+back/credentials.json
+back/token.json
+back/token.pickle
 *.DS_Store
+
+.venv/
+.env.*
+!.env.example
+credentials.json
+token.json

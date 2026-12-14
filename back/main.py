@@ -76,7 +76,6 @@ async def ping_upload(file: UploadFile = File(...)):
 @app.post("/transcribe")
 async def transcribe(file: UploadFile = File(...)):
     """Step 1: transcribe audio, return text for user review."""
-    import traceback
     tmp_path = None
     try:
         if not OPENAI_API_KEY:
@@ -98,8 +97,8 @@ async def transcribe(file: UploadFile = File(...)):
             )
         text = transcript if isinstance(transcript, str) else str(transcript)
         return {"transcription": text, "suggested_filename": make_filename(text)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Não foi possível transcrever o áudio.") from exc
     finally:
         if tmp_path and os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -131,7 +130,7 @@ async def save(body: SaveRequest):
 
 
 # Serve frontend locally
-_frontend = os.path.join(BASE_DIR, "..", "frontend")
+_frontend = os.path.join(BASE_DIR, "..", "front")
 if os.path.isdir(_frontend):
     @app.get("/")
     def serve_index():
